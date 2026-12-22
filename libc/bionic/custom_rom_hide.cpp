@@ -444,10 +444,25 @@ static bool is_exempt_process() {
     return result;
 }
 
+// Property reads reach this from every ATRACE_* macro, so getuid() must not be paid each
+// time. The answer is only cached once it cannot change for this pid any more: an app uid
+// has no way back, and AID_SYSTEM processes never switch to an app uid. Root and the
+// zygotes do switch after fork, so they keep asking.
 static bool is_app_process() {
-    if ((getuid() % AID_USER_OFFSET) < AID_APP_START) return false;
-    if (is_exempt_process()) return false;
-    return true;
+    static _Atomic(pid_t) app_pid = -1;
+    static _Atomic(pid_t) system_pid = -1;
+
+    pid_t cur = getpid();
+    if (atomic_load_explicit(&system_pid, memory_order_relaxed) == cur) return false;
+    if (atomic_load_explicit(&app_pid, memory_order_relaxed) != cur) {
+        uid_t uid = getuid();
+        if ((uid % AID_USER_OFFSET) < AID_APP_START) {
+            if (uid == AID_SYSTEM) atomic_store_explicit(&system_pid, cur, memory_order_relaxed);
+            return false;
+        }
+        atomic_store_explicit(&app_pid, cur, memory_order_relaxed);
+    }
+    return !is_exempt_process();
 }
 
 static const char* const kDevExemptPackages[] = {
@@ -1454,7 +1469,7 @@ int custom_rom_hide_filter_vintf(const char* path) {
 #endif
 }
 
-static const char* const kSpoofedEmptyProps[] = {
+static constexpr const char* kSpoofedEmptyProps[] = {
     "ro.shinkai.version", "ro.shinkai.build.date", "ro.shinkai.maintainer",
     "ro.bianca.version", "ro.bianca.build.date", "ro.bianca.maintainer",
     "ro.custom.version", "ro.custom.build.date", "ro.custom.device", "ro.custom.fingerprint",
@@ -1481,7 +1496,7 @@ static const char* const kSpoofedEmptyProps[] = {
 };
 
 struct PropOverride { const char* name; const char* value; };
-static const PropOverride kSpoofedValueProps[] = {
+static constexpr PropOverride kSpoofedValueProps[] = {
     {"ro.debuggable", "0"},
     {"ro.build.type", "user"},
     {"ro.build.tags", "release-keys"},
@@ -1602,7 +1617,7 @@ static const DynamicSuffixOverride kDynamicSuffixProps[] = {
 // Fixed values served to non-dev-exempt app processes (incl. DroidGuard), mirroring PIFork.
 // adbd and USB state are read by init, system_server, Settings, and dev tools (Termux/Shizuku),
 // which keep the real values. Applied on both __system_property_get/read and callback paths.
-static const PropOverride kNonDevAdbUsbProps[] = {
+static constexpr PropOverride kNonDevAdbUsbProps[] = {
     {"init.svc.adbd", "stopped"},
     {"sys.usb.state", "mtp"},
     {"sys.usb.config", "mtp"},
@@ -1725,6 +1740,42 @@ static bool sanitize_rom_prop_value(const char* name, char* value) {
         }
     }
     return false;
+}
+
+// Every name the fixed tables and the hidden staging props can match starts with one of
+// these. Anything else can only be rewritten by the PIF config, inside DroidGuard.
+static constexpr const char* kRewrittenPropPrefixes[] = {
+    "ro.", "net.", "persist.sys.", "init.svc", "service.adb.", "vendor.boot.",
+    "sys.usb.", "sys.oem_unlock_allowed", "debug.atrace.", "crashrecovery.",
+    PIF_STAGING_PROP_PREFIX,
+};
+
+static constexpr bool has_rewritten_prefix(const char* name) {
+    for (const char* prefix : kRewrittenPropPrefixes) {
+        const char* n = name;
+        while (*prefix && *n == *prefix) { ++n; ++prefix; }
+        if (!*prefix) return true;
+    }
+    return false;
+}
+
+static constexpr bool all_names_have_rewritten_prefix() {
+    for (const char* name : kSpoofedEmptyProps) {
+        if (name && !has_rewritten_prefix(name)) return false;
+    }
+    for (const PropOverride& o : kSpoofedValueProps) {
+        if (o.name && !has_rewritten_prefix(o.name)) return false;
+    }
+    for (const PropOverride& o : kNonDevAdbUsbProps) {
+        if (o.name && !has_rewritten_prefix(o.name)) return false;
+    }
+    return true;
+}
+static_assert(all_names_have_rewritten_prefix(), "add the prefix to kRewrittenPropPrefixes");
+
+bool custom_rom_hide_may_rewrite_prop(const char* name) {
+    if (!is_app_process()) return false;
+    return has_rewritten_prefix(name) || is_droidguard_process();
 }
 
 bool custom_rom_hide_should_spoof_prop(const char* name, char* value) {
