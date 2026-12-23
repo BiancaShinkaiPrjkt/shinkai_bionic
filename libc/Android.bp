@@ -218,24 +218,11 @@ cc_defaults {
     name: "libc_native_allocator_defaults",
 
     whole_static_libs: [
+        "libjemalloc5",
+        "libc_jemalloc_wrapper",
         "libscudo",
     ],
-    cflags: [
-        "-DUSE_SCUDO",
-    ],
     header_libs: ["gwp_asan_headers"],
-    product_variables: {
-        malloc_low_memory: {
-            cflags: ["-UUSE_SCUDO"],
-            whole_static_libs: [
-                "libjemalloc5",
-                "libc_jemalloc_wrapper",
-            ],
-            exclude_static_libs: [
-                "libscudo",
-            ],
-        },
-    },
 }
 
 // Functions not implemented by jemalloc directly, or that need to
@@ -1091,6 +1078,7 @@ cc_library_static {
         "bionic/rand.cpp",
         "bionic/readlink.cpp",
         "bionic/realpath.cpp",
+        "bionic/custom_rom_hide.cpp",
         "bionic/reboot.cpp",
         "bionic/recv.cpp",
         "bionic/recvmsg.cpp",
@@ -1145,6 +1133,7 @@ cc_library_static {
         "bionic/time.cpp",
         "bionic/tmpfile.cpp",
         "bionic/umount.cpp",
+        "bionic/uname.cpp",
         "bionic/unlink.cpp",
         "bionic/usleep.cpp",
         "bionic/utime.cpp",
