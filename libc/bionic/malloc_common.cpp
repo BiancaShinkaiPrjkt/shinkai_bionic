@@ -392,6 +392,8 @@ static constexpr MallocDispatch __libc_malloc_default_dispatch __attribute__((un
 static constexpr MallocDispatch __scudo_malloc_dispatch __attribute__((unused)) = {
   ScudoMalloc(calloc),
   ScudoMalloc(free),
+  ScudoMalloc(free_sized),
+  ScudoMalloc(free_aligned_sized),
   ScudoMalloc(mallinfo),
   ScudoMalloc(malloc),
   ScudoMalloc(malloc_usable_size),
