@@ -181,6 +181,7 @@ static const char* const kUnixSocketFilterKeywords[] = {
 static const char* const kAllowlistedPackages[] = {
     "net.pixelos.ota",
     "org.lineageos.updater",
+    "com.android.systemui",
     nullptr
 };
 
@@ -1746,7 +1747,7 @@ static bool sanitize_rom_prop_value(const char* name, char* value) {
 // these. Anything else can only be rewritten by the PIF config, inside DroidGuard.
 static constexpr const char* kRewrittenPropPrefixes[] = {
     "ro.", "net.", "persist.sys.", "init.svc", "service.adb.", "vendor.boot.",
-    "sys.usb.", "sys.oem_unlock_allowed", "debug.atrace.", "crashrecovery.",
+    "sys.usb.", "sys.oem_unlock_allowed", "debug.atrace.app_", "crashrecovery.",
     PIF_STAGING_PROP_PREFIX,
 };
 
